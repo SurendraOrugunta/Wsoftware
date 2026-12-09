@@ -11,6 +11,12 @@ const ENV_FILE = path.resolve(DATA_DIR, '../../.env');
 
 // Reads app/.env (KEY=VALUE). Creates it with random test-only values when missing.
 export function loadEnv() {
+  if (process.env.HELIO_SERVERLESS === '1') { // hosted: settings come from the host's environment variables only
+    const missing = ['HELIO_SEED_PASSWORD', 'HELIO_API_REFRESH_TOKEN'].filter((k) => !process.env[k]);
+    if (missing.length) throw new Error(`Missing environment variables: ${missing.join(', ')}`);
+    process.env.HELIO_ADMIN_LOGIN ||= 'admin';
+    return;
+  }
   if (!fs.existsSync(ENV_FILE)) {
     fs.writeFileSync(ENV_FILE, [
       '# Generated test-only values for Helio ServiceDesk (local use). Not production credentials.',

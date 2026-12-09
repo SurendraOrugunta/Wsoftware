@@ -43,6 +43,34 @@ cd app && npm run reset
 - `tools/replayer`: Playwright-based runner used for local verification.
 - `docs`: decisions and plan, architecture and operations.
 
-## Hosting note
+## Deploy on Netlify
 
-The server keeps its data in a local SQLite file and serves two ports. Static hosts with short-lived functions (for example Netlify) cannot run it as is. Either run it on a host that keeps a Node process and a disk, or adapt the backend to that platform's functions and storage.
+The repository is ready for Netlify (`netlify.toml`). Pages are served as static files; every API route runs in one Netlify Function (`app/netlify/functions/helio.mjs`). The database is an in-memory SQLite (sql.js) saved to Netlify Blobs after each change, and uploaded files are stored in Blobs too.
+
+1. In Netlify: **Add new project > Import an existing project > GitHub**, pick this repository. The build settings come from `netlify.toml`; leave them as they are.
+2. Before the first deploy, add these under **Project configuration > Environment variables**:
+
+| Variable | Value |
+|---|---|
+| `HELIO_SEED_PASSWORD` | Admin password (and the password of every seed user). Use a strong one. |
+| `HELIO_API_REFRESH_TOKEN` | A long random value, used by API test steps to get a bearer token. |
+| `HELIO_RESET_KEY` | A long random value (16+ characters). Send it as header `X-Helio-Reset-Key` with `POST /__admin/reset`. |
+| `HELIO_ADMIN_LOGIN` | Optional, default `admin`. |
+| `HELIO_CX_DEFECTS`, `HELIO_DEMO_DATA` | Optional, default `on`. |
+
+3. Deploy. Agent portal: `https://<your-site>.netlify.app/login`. End-user portal: `https://<your-site>.netlify.app/internal-login`.
+4. The first request creates the database with the seed and demo data. To start over, call the reset endpoint:
+
+```bash
+curl -X POST -H "X-Helio-Reset-Key: <your key>" https://<your-site>.netlify.app/__admin/reset
+```
+
+Changing `HELIO_SEED_PASSWORD` later only applies after a reset.
+
+Try the Netlify setup on your machine first (same pages, redirects and function code, with Blobs kept in memory):
+
+```bash
+cd app && npm run netlify:local
+```
+
+Limits of the hosted version: each change rewrites the whole database blob (fine for test traffic, not for heavy use), and the first request after an idle period is slower while the function starts.

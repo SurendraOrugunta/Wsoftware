@@ -13,8 +13,7 @@ import { loadEnv, resetDatabase } from './seed.js';
 import * as E from './engine.js';
 import { DEFECTS, activeDefects, defect, UNPUBLISHED, HIDDEN_SUBCATEGORY, ADMIN_USER_ID } from './defects.js';
 
-loadEnv();
-if (!q.get('SELECT 1 FROM users LIMIT 1')) resetDatabase();
+const SERVERLESS = process.env.HELIO_SERVERLESS === '1';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../../public');
@@ -146,7 +145,7 @@ function apiRouter(portal) {
     if (portal === 'agent' && !u.is_agent) throw new E.AppError(403, 'You do not have access to the agent portal');
     const token = crypto.randomBytes(24).toString('hex');
     q.run('INSERT INTO sessions(token,user_id,portal,created_at) VALUES(?,?,?,?)', token, u.id, portal, E.nowIso());
-    res.setHeader('Set-Cookie', `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax`);
+    res.setHeader('Set-Cookie', `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax${SERVERLESS ? '; Secure' : ''}`);
     return { status: 'success', user: userJson(u) };
   }));
   r.post('/logout', wrap((req, res) => {
@@ -339,24 +338,47 @@ function baseApp() {
   app.get('/__admin/defects', (_req, res) => res.json({ active: activeDefects(), defects: DEFECTS }));
   if (process.env.HELIO_ENABLE_RESET !== '0') {
     app.post('/__admin/reset', (req, res) => {
-      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return res.status(403).end();
+      // allowed from this machine (local only), or with the reset key (header X-Helio-Reset-Key)
+      const key = process.env.HELIO_RESET_KEY || '', given = String(req.headers['x-helio-reset-key'] || '');
+      const keyOk = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
+      const local = !SERVERLESS && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+      if (!keyOk && !local) return res.status(403).json({ status: 'error', message: 'Reset not allowed' });
       res.json({ status: 'success', ...resetDatabase() });
     });
   }
   return app;
 }
-const agent = baseApp();
-agent.use('/agent', express.static(path.join(PUBLIC, 'agent')));
-agent.use('/api', apiRouter('agent'));
-agent.use(restRouter());
-agent.get(['/', '/login', '/home', '/create-ticket', '/my-approvals', '/request/:id', '/case-view'], (_req, res) => res.sendFile(path.join(PUBLIC, 'agent/index.html')));
+// Agent portal + REST API, and end-user portal. The end-user portal's API is also served at /portal-api,
+// so both portals can share one origin (single-site hosting).
+export function buildApps() {
+  const agent = baseApp();
+  agent.use('/agent', express.static(path.join(PUBLIC, 'agent')));
+  agent.use('/api', apiRouter('agent'));
+  agent.use(restRouter());
+  agent.get(['/', '/login', '/home', '/create-ticket', '/my-approvals', '/request/:id', '/case-view'], (_req, res) => res.sendFile(path.join(PUBLIC, 'agent/index.html')));
 
-const eup = baseApp();
-eup.use('/eup', express.static(path.join(PUBLIC, 'eup')));
-eup.use('/api', apiRouter('eup'));
-eup.get(['/', '/internal-login', '/portal', '/portal/*'], (_req, res) => res.sendFile(path.join(PUBLIC, 'eup/index.html')));
+  const eup = baseApp();
+  eup.use('/eup', express.static(path.join(PUBLIC, 'eup')));
+  const eupApi = apiRouter('eup');
+  eup.use('/api', eupApi);
+  eup.use('/portal-api', eupApi);
+  eup.get(['/', '/internal-login', '/portal', '/portal/*'], (_req, res) => res.sendFile(path.join(PUBLIC, 'eup/index.html')));
 
-const AP = Number(process.env.HELIO_AGENT_PORT || 4100), EP = Number(process.env.HELIO_EUP_PORT || 4200);
-const HOST = process.env.HELIO_HOST || '127.0.0.1';
-agent.listen(AP, HOST, () => console.log(`Helio agent portal + REST API  http://localhost:${AP}/login`));
-eup.listen(EP, HOST, () => console.log(`Helio end-user portal          http://localhost:${EP}/internal-login`));
+  // one origin for both: end-user pages and /portal-api go to the end-user app, the rest to the agent app
+  const EUP_PATH = /^\/(internal-login|portal|portal-api|eup)(\/|$)/;
+  const combined = express();
+  combined.disable('x-powered-by');
+  combined.use((req, res, next) => (EUP_PATH.test(req.path) ? eup : agent)(req, res, next));
+  return { agent, eup, combined };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  loadEnv();
+  if (!q.get('SELECT 1 FROM users LIMIT 1')) resetDatabase();
+  const { agent, eup } = buildApps();
+  const AP = Number(process.env.HELIO_AGENT_PORT || 4100), EP = Number(process.env.HELIO_EUP_PORT || 4200);
+  const HOST = process.env.HELIO_HOST || '127.0.0.1';
+  agent.listen(AP, HOST, () => console.log(`Helio agent portal + REST API  http://localhost:${AP}/login`));
+  eup.listen(EP, HOST, () => console.log(`Helio end-user portal          http://localhost:${EP}/internal-login`));
+}

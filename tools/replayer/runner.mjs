@@ -289,7 +289,7 @@ function log(run, prefix, s, status, r) {
 }
 
 // ---------- main ----------
-async function resetDb() { const r = await fetch(`${AGENT}/__admin/reset`, { method: 'POST' }); if (!r.ok) throw new Error(`reset failed ${r.status}`); }
+async function resetDb() { const r = await fetch(`${AGENT}/__admin/reset`, { method: 'POST', headers: process.env.HELIO_RESET_KEY ? { 'X-Helio-Reset-Key': process.env.HELIO_RESET_KEY } : {} }); if (!r.ok) throw new Error(`reset failed ${r.status}`); }
 function chainOf(id) { const out = []; let cur = cases[String(id)]; const seen = new Set(); while (cur && !seen.has(cur.id)) { seen.add(cur.id); out.unshift(cur.id); cur = cur.prereq ? cases[String(cur.prereq)] : null; } return out; }
 
 async function main() {

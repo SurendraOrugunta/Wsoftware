@@ -3,6 +3,7 @@
 /*
 !/.gitignore
 !/README.md
+!/netlify.toml
 !/app/
 !/docs/
 !/tools/
@@ -31,3 +32,5 @@ app/server/data/
 # analysis scripts for the CX exports (stay local)
 /tools/gen_analysis.py
 /tools/render.py
+app/.env.*
+!app/.env.example

@@ -59,6 +59,8 @@ const UI = (() => {
     if (body !== undefined) {
       if (isForm) opt.body = body; else { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     }
+    // the end-user portal sets window.HELIO_API_PREFIX = '/portal-api' so both portals can share one origin
+    if (window.HELIO_API_PREFIX && url.startsWith('/api/')) url = window.HELIO_API_PREFIX + url.slice(4);
     const r = await fetch(url, opt);
     const ct = r.headers.get('content-type') || '';
     const data = ct.includes('json') ? await r.json() : await r.text();

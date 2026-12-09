@@ -1,0 +1,65 @@
+# Netlify site for Helio ServiceDesk: one site, both portals.
+#   Agent portal     https://<site>/login
+#   End-user portal  https://<site>/internal-login
+# Required environment variables (Site configuration > Environment variables):
+#   HELIO_SEED_PASSWORD, HELIO_API_REFRESH_TOKEN, HELIO_RESET_KEY (16+ characters)
+# Optional: HELIO_ADMIN_LOGIN (default admin), HELIO_CX_DEFECTS (on/off/list), HELIO_DEMO_DATA (on/off)
+[build]
+  base = "app"
+  publish = "public"
+  command = "echo 'static pages; API runs as a function'"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  node_bundler = "nft"
+  included_files = ["node_modules/sql.js/dist/sql-wasm.js", "node_modules/sql.js/dist/sql-wasm.wasm", "node_modules/sql.js/package.json"]
+
+# single-page app routes
+[[redirects]]
+  from = "/"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/login"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/home"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/create-ticket"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/my-approvals"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/case-view"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/request/*"
+  to = "/agent/index.html"
+  status = 200
+[[redirects]]
+  from = "/internal-login"
+  to = "/eup/index.html"
+  status = 200
+[[redirects]]
+  from = "/portal"
+  to = "/eup/index.html"
+  status = 200
+[[redirects]]
+  from = "/portal/*"
+  to = "/eup/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"

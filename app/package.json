@@ -7,11 +7,16 @@
   "scripts": {
     "start": "node --no-warnings server/src/server.js",
     "reset": "node --no-warnings server/src/reset.js",
-    "test": "node --no-warnings --test server/test/"
+    "test": "node --no-warnings --test server/test/",
+    "netlify:local": "node --no-warnings netlify/local.mjs"
   },
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "dependencies": {
+    "@netlify/blobs": "^11.1.12",
     "express": "^4.21.2",
-    "multer": "^2.0.2"
+    "multer": "^2.0.2",
+    "sql.js": "^1.17.0"
   }
 }

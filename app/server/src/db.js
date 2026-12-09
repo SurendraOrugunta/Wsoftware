@@ -1,6 +1,6 @@
 // SQLite access layer (node:sqlite, synchronous)
-import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,11 +52,51 @@ CREATE INDEX IF NOT EXISTS ix_hist_ticket ON history(ticket_id);
 CREATE INDEX IF NOT EXISTS ix_notes_ticket ON notes(ticket_id);
 `;
 
-let db;
+// Two drivers:
+//  - file   (default, local): node:sqlite on app/server/data/helio.db
+//  - memory (HELIO_DB_DRIVER=memory, Netlify): sql.js (WebAssembly) in memory; the host
+//    loads and saves the whole database as bytes (see server/src/serverless.js)
+const MEMORY = process.env.HELIO_DB_DRIVER === 'memory';
+let db, SQL;
+
+class MemoryDb { // the subset of node:sqlite's DatabaseSync used by Helio, on top of sql.js
+  constructor(bytes) { this.d = new SQL.Database(bytes ? new Uint8Array(bytes) : undefined); }
+  exec(sql) { this.d.exec(sql); }
+  close() { this.d.close(); }
+  prepare(sql) {
+    const d = this.d;
+    const rows = (p) => { const st = d.prepare(sql); try { st.bind(p.map((v) => (v === undefined ? null : v))); const out = []; while (st.step()) out.push(st.getAsObject()); return out; } finally { st.free(); } };
+    return {
+      all: (...p) => rows(p),
+      get: (...p) => rows(p)[0],
+      run: (...p) => { rows(p); return { changes: d.getRowsModified(), lastInsertRowid: d.exec('SELECT last_insert_rowid()')[0].values[0][0] }; },
+    };
+  }
+  export() { return this.d.export(); }
+}
+
+export async function initMemoryDriver() {
+  if (SQL) return;
+  const require = createRequire(import.meta.url);
+  const initSqlJs = require('sql.js');
+  const wasm = fs.readFileSync(require.resolve('sql.js/dist/sql-wasm.wasm'));
+  SQL = await initSqlJs({ wasmBinary: wasm });
+}
+// memory driver: replace the database with these bytes (or an empty one)
+export function loadDb(bytes) {
+  if (db) db.close();
+  db = new MemoryDb(bytes);
+  db.exec('PRAGMA foreign_keys=OFF;');
+  db.exec(SCHEMA);
+}
+export function exportDb() { return db.export(); }
+
+let DatabaseSync;
 export function getDb() {
   if (!db) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    if (MEMORY) { if (!SQL) throw new Error('memory driver not initialised'); loadDb(); return db; }
+    DatabaseSync ??= createRequire(import.meta.url)('node:sqlite').DatabaseSync;
     db = new DatabaseSync(DB_FILE);
     db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF;');
     db.exec(SCHEMA);
@@ -70,6 +110,7 @@ export const q = {
   get: (sql, ...p) => getDb().prepare(sql).get(...p),
   run: (sql, ...p) => getDb().prepare(sql).run(...p),
 };
+
 let txDepth = 0;
 export function tx(fn) { // re-entrant: nested calls use savepoints
   const d = getDb(); const sp = `sp${txDepth}`;
