@@ -1,0 +1,1 @@
+{ "name": "helio-replayer", "private": true, "type": "module", "description": "Replays the CX test-case definitions against Helio ServiceDesk (Playwright)", "dependencies": { "playwright-core": "1.58.2" } }

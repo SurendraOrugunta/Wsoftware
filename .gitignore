@@ -1,0 +1,33 @@
+# Allow-list: only the Helio app, its tools and the public docs are published.
+# Everything else (CX reference exports, verification evidence, real-name mappings) stays local.
+/*
+!/.gitignore
+!/README.md
+!/app/
+!/docs/
+!/tools/
+
+# secrets, data and dependencies
+**/node_modules/
+app/.env
+app/server/data/
+*.db
+*.db-shm
+*.db-wal
+
+# docs: only the ones without CX reference data
+/docs/*
+!/docs/00-decisions-and-plan.md
+!/docs/05-architecture-and-operations.md
+
+# replayer: code only (its data files are derived from the CX exports)
+/tools/replayer/*.json
+!/tools/replayer/package.json
+!/tools/replayer/package-lock.json
+/tools/replayer/*.jsonl
+/tools/replayer/_*.mjs
+.DS_Store
+
+# analysis scripts for the CX exports (stay local)
+/tools/gen_analysis.py
+/tools/render.py
